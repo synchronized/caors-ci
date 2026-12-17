@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 CAORS contributors
+
+name: 工具链验收
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, compiler: msvc, id: MSVC }
+          - { os: windows-2022, compiler: clang-cl, id: Clang }
+          - { os: ubuntu-24.04, compiler: gcc, id: GNU }
+          - { os: ubuntu-24.04, compiler: clang, id: Clang }
+          - { os: ubuntu-24.04, compiler: emscripten, id: Clang }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - if: matrix.compiler == 'gcc'
+        run: python3 -B -m unittest discover -s tests
+      - if: runner.os == 'Windows'
+        uses: ./actions/setup-msvc
+        with:
+          minimum-version: '14.38'
+      - if: matrix.compiler == 'gcc'
+        uses: ./actions/setup-gcc
+        with:
+          version: '13'
+      - if: startsWith(matrix.compiler, 'clang')
+        uses: ./actions/setup-llvm
+        with:
+          minimum-version: '18'
+      - if: matrix.compiler == 'emscripten'
+        uses: ./actions/setup-emscripten
+        with:
+          version: '5.0.6'
+      - if: matrix.compiler == 'emscripten'
+        run: emcmake cmake -S tests/smoke -B build -G Ninja -DEXPECTED_ID=Clang
+      - if: matrix.compiler != 'emscripten'
+        run: cmake -S tests/smoke -B build -G Ninja -DEXPECTED_ID=${{ matrix.id }}
+      - run: cmake --build build
+      - run: ctest --test-dir build --no-tests=error --output-on-failure
