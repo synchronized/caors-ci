@@ -8,7 +8,7 @@ inputs:
     description: 完整 SDK 版本号
     required: true
   cache:
-    description: 缓存 SDK
+    description: 恢复 SDK 缓存，仅在默认分支校验成功后写入
     default: 'true'
   install-if-missing:
     description: 缺失时下载 SDK
@@ -32,7 +32,8 @@ runs:
       run: |
         [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
         echo "EMSDK_DIR=$RUNNER_TEMP/emsdk-$VERSION" >> "$GITHUB_ENV"
-    - uses: actions/cache@v5
+    - id: restore
+      uses: actions/cache/restore@v5
       if: inputs.cache == 'true'
       with:
         path: ${{ env.EMSDK_DIR }}
@@ -60,3 +61,12 @@ runs:
         done
         printf 'version=%s\npath=%s\nsource=%s\n' "$VERSION" "$(command -v em++)" "$source_type" >> "$GITHUB_OUTPUT"
         echo "- Emscripten $VERSION ($source_type) $(command -v em++)" >> "$GITHUB_STEP_SUMMARY"
+    - uses: actions/cache/save@v5
+      if: >-
+        inputs.cache == 'true' &&
+        steps.restore.outputs.cache-hit != 'true' &&
+        !startsWith(github.event_name, 'pull_request') &&
+        github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      with:
+        path: ${{ env.EMSDK_DIR }}
+        key: ${{ steps.restore.outputs.cache-primary-key }}
